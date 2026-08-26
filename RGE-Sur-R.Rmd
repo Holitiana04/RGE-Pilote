@@ -1,0 +1,287 @@
+---
+title: "RGE PILOTE"
+author: "Mendrika"
+date: "2026-08-24"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    toc_depth: 3
+    number_sections: true
+    theme: united
+    highlight: tango
+    df_print: paged
+  pdf_document:
+    toc: true
+    toc_depth: 3
+    number_sections: true
+    latex_engine: xelatex
+    fontsize: 11pt
+    geometry: margin=2.2cm
+header-includes:
+  - \usepackage{float}
+  - \usepackage{booktabs}
+  - \usepackage{array}
+  - \usepackage{xcolor}
+  - \newpage
+editor_options: 
+  chunk_output_type: inline
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+	echo = TRUE,
+	fig.align = "center",
+	message = FALSE,
+	warning = FALSE,
+	out.width = "80%"
+)
+library(tidyverse)
+library(rstatix)
+library(psych)
+library(car)
+library(ggpubr)
+library(readxl)
+library(FactoMineR)
+library(factoextra)
+library(naniar)
+library(ggplot2)
+```
+
+# Contexte et Données 
+## Les missions ou Objectifs 
+
+**Mission A — Structuration du tissu économique territorial :** Cartographier la répartition géographique des structures en fonction de leur activité principale, de leur forme juridique, de leur statut et de leur mode de gestion 
+
+**Mission B — Profil et capital humain des dirigeants :** Analyser le profil socio-démoqgraphique des décideurs à Madagascar: niveau d'étude, l'âge, le sexe et l'expérience des dirigeants. Existe-t-il des barrières de genre ou de diplôme selon les secteurs d'activité pour qu'un individu reste dirigeant pendant un long période
+
+**Mission C — Clivage technologique territorial:** Evaluer comment les contraintes geographiques et les conditions matérielles d'installation limitent ou favorisent la transaction numérique et l'accès au macché externes 
+
+**Mission D — Propension à l'innovation :** Comprendre comment l'organisation juridique et managériale de l'entreprise influence sa capacité à structurer et isoler ses activités de recherches et développement 
+
+**Mission E — Formalisation du marché :** Analyser si la rapidité à s'insérer légalement sur le marché (formalisation administrative) d&termine l'intégration d'une entreprise dans des réseaux de collaboration (sous-traitance)
+
+
+```{r}
+# Importation du dataset avec plusieurs feuilles 
+chemin <- "C:/Users/ME-PC/Desktop/RGE Analyse/dataset_rgepilote_anonymise.xlsx"
+noms_feuilles <- excel_sheets(chemin)
+Dataset <- map(noms_feuilles, ~ read_excel(chemin, sheet = .x))
+names(Dataset) <- noms_feuilles
+```
+
+
+```{r}
+#Nettoyage
+# Suppression des colonnes vides
+sans_col_na <- Dataset %>% map(~ .x %>% select(where(~ !all(is.na(.x) | .x == ""))))
+
+
+# Nettoyer les lignes vides 
+Data <- map(sans_col_na, ~filter(.x, rowSums(!is.na(pick(everything()))) >=3))
+```
+
+> Différence entre filter et select 
+-**Filter :** Modifier la hauteur du tableau c'est-à-dire enlever ou garder des lignes 
+-**Select :** Modifier la largeur du tablaeu c'est-à-dire enlever ou garder des colonnes
+
+```{r}
+# Extraire tous les données (Sheets) dans le data
+ID <- sans_col_na[["Section_id"]]
+ID_S <- sans_col_na[["sectiona"]]
+ID_SUP <- ID_S[-(1:9),]
+ID_UE <- sans_col_na[["sectionb"]]
+info_etab <- sans_col_na[["sectionc"]]
+dem_2025 <- sans_col_na[["sectiond"]]
+profil_prom <- sans_col_na[["sectione"]]
+Ntic <- sans_col_na[["sectionf"]] 
+Act_ss_traitance <- sans_col_na[["sectiong"]]
+R_et_D <- sans_col_na[["sectionh"]]
+```
+
+\newpage 
+# Structuration du tissu économique territorial :
+## Statistiques descriptive 
+**(a)** Selection des données utilisées dans cette analyse 
+```{r Données str éco}
+Geo <- ID_SUP[, c("id","lid0_a", "lid0_b", "lid0_c","lid0_d","lid0_e")]
+UE <- ID_UE[, c("id","b3","b11","b24","b27")]
+
+# Joindre ces deux données 
+str_tissu_eco <- left_join(Geo,UE, by= "id")
+```
+
+**(b)** Calculer l'effectif total de la table
+```{r stats str éco}
+#Effectif des individus 
+eff <- lapply(str_tissu_eco, table)
+summary(str_tissu_eco)
+```
+lapply(): prendre le données et appliquer la fonction table qui cherche les effectifs.  
+> Le données contient uniquement des variables qualitative:d'un coté 6 variables nominales dont lid0_a : la ville, lid0_b : région, lid0_c : district, lid0_d : commune et lid0_e : fokotany et d'un autre coté 5 variables ordinales, b3:activité principale , b11: Forme juridique, b24: Statut de l'unité, b27: Comptabilité formelle écrite et une variable d'identification "id". Les modes sont les suivantes  
+
+**lid0_a** Antananarivo avec un effectif de 10627 individus  
+**lid0_b** Analamanga  avec un effectif de 10004 individus  
+**lid0_c** Antananarivo Renivohitra avec un effectif de 8621 individus  
+**lid0_d** 3ème Arrondissement avec un effectif de 7292 individus  
+**lid0_e** Andravoahangy Tsena avec un effectif de 5309 individus  
+**b11** N'a pas de forme juridique (16) avec un effectif de 10725 individus  
+**b24** En activité (1) avec un effectif de 12539 individus  
+**b27** Non tenue d'une comptabilité formelle (Non) avec un effectif de 11708 individus  
+
+
+## Analyse decriptive croisée et tests du Chi-deux (X²)
+**(a)** Relation entre ville et activité principale
+```{r b3}
+# Tableau croisé ou contingence de base 
+effectif <- table(str_tissu_eco$lid0_a, str_tissu_eco$b3)
+
+# Analyse Factorielle des Correspondances 
+afc_1 <- CA(effectif, graph = FALSE)
+
+# Visualisation graphique des correspondances 
+
+
+# Test de khi²
+chisq.test(table(str_tissu_eco$lid0_a, str_tissu_eco$b3))
+```
+> *Il y a une relation fortement significative entre ville et activité principale*  
+Cela signifie que les caractères des villes, telles que le climat, la culture, la localisation géographique ou encore les ressources disponibles,  semblent  constituer une condition à l'exercice des différentes activités. Il existe donc une relation évidente entre la ville et l'activité principale exercée par les individus.  
+
+**(b)** Relation entre ville et forme juridique
+```{r echo=TRUE, warning=FALSE}
+# Tableau croisé
+tc_1 <- table(str_tissu_eco$lid0_a, str_tissu_eco$b11)
+view(tc_1)
+
+# Pourcentage 
+prop.table(table(str_tissu_eco$lid0_a, str_tissu_eco$b11),1) *100
+
+# Test du Khi² d'indépendance
+chisq.test(table(str_tissu_eco$lid0_a, str_tissu_eco$b11))
+
+# Mbola mitohy
+```
+> *Il y a une relation fortement significative* p_value < 0.05  
+Pour Antananarivo, la forme juridique la plus représentée est très nettement la modalité 16 : « N'a pas de forme juridique », avec 89,88 %. L'Entreprise Individuelle (EI, code 5) représente environ 8,36 %. Les autres formes juridiques sont très minoritaires, chacune représentant moins de 1 % environ.  
+Pour Toamasina, la modalité 5 : Entreprise Individuelle (EI) est majoritaire avec 65,70 %, suivie de la modalité 16 : « N'a pas de forme juridique » avec 32,45 %. Les autres formes sont quasiment inexistantes.  
+Pour Toliara, la modalité 16 : « N'a pas de forme juridique » domine très largement avec 81,72 %, tandis que l'Entreprise Individuelle (EI) représente 17,47 %. Les autres formes juridiques sont très peu représentées.
+
+**Petite conclusion**
+La structure juridique des unités économiques diffère fortement selon la ville. Antananarivo et Toliara sont caractérisées par une forte proportion d'unités sans forme juridique, tandis qu'à Toamasina, l'entreprise individuelle constitue la forme juridique la plus fréquente. Cette différence est confirmée par le test du Khi², dont la p-value est inférieure à 0,05 (p < 2,2 × 10⁻¹⁶), indiquant une association statistiquement significative entre la ville et la forme juridique.
+
+**(c)** Relation entre ville et statut de l'unité
+```{r b24}
+# Tableau croisé
+tc_2 <- table(str_tissu_eco$lid0_a, str_tissu_eco$b24)
+view(tc_2)
+tc_21 <- table(str_tissu_eco$lid0_a, str_tissu_eco$lid0_b, str_tissu_eco$lid0_c, str_tissu_eco$b24)
+
+# Pourcentage
+prop.table(table(str_tissu_eco$lid0_a, str_tissu_eco$b24),1) *100
+Rep <- prop.table(table(str_tissu_eco$lid0_a,str_tissu_eco$lid0_b, str_tissu_eco$lid0_c, str_tissu_eco$b24),1) *100
+
+# Test du Khi² d'indépendance
+chisq.test(table(str_tissu_eco$lid0_a, str_tissu_eco$b24))
+
+```
+
+> *Il y a une relation fortement significative* p_value < 0.05  
+L’état d’activité varie légèrement selon les villes. À Antananarivo, la grande majorité des unités économiques sont en activité (99,25 %), tandis que 0,50 % ont cessé leur activité et 0,16 % sont momentanément arrêtées.  
+À Toamasina, 100 % des unités enquêtées sont en activité, aucune n'étant déclarée en arrêt temporaire ou en cessation.  
+À Toliara, 98,30 % des unités sont en activité, 1,63 % sont momentanément arrêtées et 0,06 % ont cessé leur activité.  
+En résumé : quelle que soit la ville, les unités économiques sont très majoritairement en activité. Toutefois, le test du Khi² montre une relation statistiquement significative entre la ville et l’état d’activité (χ² = 105,46 ; ddl = 6 ; p < 2,2 × 10⁻¹⁶). Cela signifie que la répartition de l’état d’activité n'est pas totalement indépendante de la ville, même si les écarts observés sont faibles pour les modalités principales.  
+
+**(d)** Relation entre ville et tenue d'une comptabilité formelle  
+```{r b27}
+# Tableau croisé
+tc_3 <- table(str_tissu_eco$lid0_a, str_tissu_eco$b27)
+view(tc_3)
+tc_31 <- table(str_tissu_eco$lid0_a, str_tissu_eco$lid0_b, str_tissu_eco$lid0_c, str_tissu_eco$b27)
+
+# Pourcentage
+prop.table(table(str_tissu_eco$lid0_a, str_tissu_eco$b27),1) *100
+prop.table(table(str_tissu_eco$lid0_a,str_tissu_eco$lid0_b, str_tissu_eco$lid0_c, str_tissu_eco$b27),1) *100
+
+# Test du Khi² d'indépendance
+chisq.test(table(str_tissu_eco$lid0_a, str_tissu_eco$b27))
+
+```
+
+> *Il y a une relation fortement significative*  
+À Antananarivo, seulement 8,06 % des unités déclarent tenir une comptabilité formelle écrite, contre 91,94 % qui n'en tiennent pas.  
+À Toamasina, 6,18 % tiennent une comptabilité formelle, tandis que 93,82 % n'en tiennent pas.  
+À Toliara, la proportion est encore plus faible : 2,77 % tiennent une comptabilité formelle contre 97,23 % qui n'en tiennent pas.  
+En résumé, quelle que soit la ville, la grande majorité des unités économiques ne tiennent pas de comptabilité formelle écrite. Toliara présente la plus faible proportion d'unités tenant une comptabilité formelle, tandis qu'Antananarivo présente la proportion la plus élevée.  
+
+## ACM
+
+\newpage
+# Profil et capital human du dirigeant 
+## Statistiques descriptive
+**(a)** Selection des données utilisées dans cette analyse
+```{r profil promoteur}
+# Modification du données profil_prom
+ new_prof_prom <- profil_prom %>% select(-e2_9) %>% rowwise() %>% filter(sum(!is.na(c_across(-c(id,e1_1)))) > 3) %>% ungroup() 
+
+# Modification du variable e4 ou les individus n'ont pas données leur âge et combinaison de e4 avec e4_a
+n2_prof_prom <- new_prof_prom %>% mutate(e4_a = case_when(!is.na(e4_a) ~ e4_a, e4 == 2 ~ runif(n(), min = 15, max = 24), e4 == 3 ~ runif(n(), min = 25, max = 34), e4 == 4 ~ runif(n(), min = 35, max = 44), e4 == 5 ~ runif(n(), min = 45, max = 54), e4 == 6 ~ runif(n(), min = 55, max = 64), e4 == 7 ~ runif(n(), min = 65, max = 75), TRUE ~ e4_a)) %>% select(-e4) %>% mutate(e4_a = as.integer(e4_a)) 
+
+```
+
+> *Explication du code*  
+**select(-e2_9)** supprimer la colonne e2_9 car c'est presque vide  
+**rowwise()** Dire a R de regarder toutes les lignes  
+**c_across(-c(id,e1_1))** sélectionne toutes les colonnes de la ligne sauf la colonne id et e1_1 car ce sont les deux colonnes à maintenirs  
+
+```{r valeur NA}
+# Detection et nettoyage des données manquantes
+vis_miss(n2_prof_prom)
+
+```
+
+**(b)** Calcul statistiques 
+```{r Stats desc}
+# Effectif
+ef_1 <- lapply(n2_prof_prom, table)
+
+# Analyse des variables quantitatives 
+summary(n2_prof_prom$e4_a)
+summary(n2_prof_prom$e8)
+```
+
+> Le données contient 7 variables qualitatives telles que e1_1: savoir si le promoteur est le principal dirigeant, e2: profil du dirigeants, e3: sexe, e5: etat matrimonial, e6: la nationalité, e7: niveau d'étude le plus élévé, et 2 variables quantitatives notamment e8: nombre d'année entant que principal dirigeant ou promoteur de cette unité, e4_a: l'age.  
+
+**Modes pour les variables qualitatives**  
+e1_1 : Promoteur avec un effectif de 11819  
+e2 : Administrateur Général avec un effectif de 992
+e3 : sexe féminin avec un effectif de 8242
+e5 : Mariage civil avec un effectif de 4135
+e6 : Nationalité Malagasy avec un effectif de 13298
+e7 : Secondaire premier cycle avec un effectif de 4303
+
+On faisant le summary() sur l'age des individus on trouve age maximum = 1975 et min= 0 ce qui n'est pas logique donc on detecte d'abord s'il y a d'autres valeurs aberrantes 
+```{r valeurs abérrantes}
+# Détection des valeurs abérrantes 
+ggplot(n2_prof_prom, aes(x = "", y= e4_a)) + geom_boxplot() + labs(title = "Valeurs abérrante âge") + theme_minimal()
+```
+
+> Le graphique montre que la majorité des valeurs se concentrent près de 0, correspondant aux âges réels des individus, principalement compris entre 15 à 65 ans et plus. Toutefois, l’échelle du graphique étant étendue jusqu’à 2000, ces valeurs apparaissent fortement comprimées. On observe également une valeur isolée proche de 2000, correspondant à 1975, ce qui suggère qu’une année de naissance a été enregistrée à la place de l’âge. Enfin, une autre valeur aberrante, proche de 1000, apparaît également et constitue une valeur impossible pour un âge humain. Ces observations indiquent donc la présence de valeurs extrêmes probablement dues à des erreurs de saisie.
+
+```{r nettoyage VA}
+# Nettoyage des valeurs abérrantes 
+prof_prom_fin <- n2_prof_prom %>% mutate(e4_a = case_when(e4_a == 1975 ~ 51, e4_a > 200 ~ NA_real_, e4_a < 15 ~ NA_real_, TRUE ~ e4_a))
+
+# Refaire le calcul staistique surl'âge et l'année en tant que dirigeant 
+summary(prof_prom_fin$e4_a)
+summary(prof_prom_fin$e8)
+```
+
+> La population étudiée est âgée de 15 à 99 ans, avec un âge moyen de 41,89 ans et un âge médian de 40 ans. La moitié des individus ont donc moins de 40 ans et l’autre moitié plus de 40 ans. On remarque également 9 valeurs manquantes concernant l’âge.  
+Concernant l’ancienneté en tant que dirigeant, elle varie de 0 à 64 ans, avec une moyenne de 9,88 ans et une médiane de 6 ans. Cela signifie que la majorité des individus ont relativement peu d’années d’expérience en tant que dirigeants.  
+En reliant les deux variables, on observe une situation cohérente : l’individu le plus jeune, âgé de 15 ans, est dirigeant depuis 0 an, ce qui signifie qu’il vient tout juste d’occuper cette fonction. À l’inverse, l’individu le plus âgé, âgé de 99 ans, a une ancienneté maximale de 64 ans en tant que dirigeant. Cela montre que l’ancienneté en tant que dirigeant peut augmenter avec l’âge, notamment lorsque l’individu a commencé cette activité relativement tôt.
+
+## Modélisation économétrique 
+Pour ne pas perdre beaucoup de temps sur les analyses bivariées préalablement passons sans tarder à la modélisation économétrique. On a comme variables endogènes le nombre d'année en tant que dirigeant et le reste sont des variables exogènes 
+ 
+
