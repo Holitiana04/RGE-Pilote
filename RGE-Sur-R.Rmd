@@ -55,14 +55,7 @@ library(ggplot2)
 
 **Mission B — Profil et capital humain des dirigeants :** Analyser le profil socio-démoqgraphique des décideurs à Madagascar: niveau d'étude, l'âge, le sexe et l'expérience des dirigeants. Existe-t-il des barrières de genre ou de diplôme selon les secteurs d'activité pour qu'un individu reste dirigeant pendant un long période
 
-**Mission C — Clivage technologique territorial:** Evaluer comment les contraintes geographiques et les conditions matérielles d'installation limitent ou favorisent la transaction numérique et l'accès au macché externes 
-
-**Mission D — Propension à l'innovation :** Comprendre comment l'organisation juridique et managériale de l'entreprise influence sa capacité à structurer et isoler ses activités de recherches et développement 
-
-**Mission E — Formalisation du marché :** Analyser si la rapidité à s'insérer légalement sur le marché (formalisation administrative) d&termine l'intégration d'une entreprise dans des réseaux de collaboration (sous-traitance)
-
-
-```{r}
+```{r Dataset initial}
 # Importation du dataset avec plusieurs feuilles 
 chemin <- "C:/Users/ME-PC/Desktop/RGE Analyse/dataset_rgepilote_anonymise.xlsx"
 noms_feuilles <- excel_sheets(chemin)
@@ -71,7 +64,7 @@ names(Dataset) <- noms_feuilles
 ```
 
 
-```{r}
+```{r nettoyage dataset}
 #Nettoyage
 # Suppression des colonnes vides
 sans_col_na <- Dataset %>% map(~ .x %>% select(where(~ !all(is.na(.x) | .x == ""))))
@@ -87,16 +80,16 @@ Data <- map(sans_col_na, ~filter(.x, rowSums(!is.na(pick(everything()))) >=3))
 
 ```{r}
 # Extraire tous les données (Sheets) dans le data
-ID <- sans_col_na[["Section_id"]]
-ID_S <- sans_col_na[["sectiona"]]
+ID <- Data[["Section_id"]]
+ID_S <- Data[["sectiona"]]
 ID_SUP <- ID_S[-(1:9),]
-ID_UE <- sans_col_na[["sectionb"]]
-info_etab <- sans_col_na[["sectionc"]]
-dem_2025 <- sans_col_na[["sectiond"]]
-profil_prom <- sans_col_na[["sectione"]]
-Ntic <- sans_col_na[["sectionf"]] 
-Act_ss_traitance <- sans_col_na[["sectiong"]]
-R_et_D <- sans_col_na[["sectionh"]]
+ID_UE <- Data[["sectionb"]]
+info_etab <- Data[["sectionc"]]
+dem_2025 <- Data[["sectiond"]]
+profil_prom <- Data[["sectione"]]
+Ntic <- Data[["sectionf"]] 
+Act_ss_traitance <- Data[["sectiong"]]
+R_et_D <- Data[["sectionh"]]
 ```
 
 \newpage 
@@ -133,14 +126,17 @@ lapply(): prendre le données et appliquer la fonction table qui cherche les eff
 ## Analyse decriptive croisée et tests du Chi-deux (X²)
 **(a)** Relation entre ville et activité principale
 ```{r b3}
+# Transformation de la colonne b3 avec plusieurs modalité en detectant les mots ci-dessous
+str_tissu_ecof <- str_tissu_eco %>% mutate(b3 = case_when(str_detect(b3, "(?i)mivarotra")~ "Commerçant", str_detect(b3, "(?i)Mivarotra")~ "Commerçant", str_detect(b3, "(?i)activité")~ "Prestataire de service",str_detect(b3, "(?i)Activité")~ "Prestataire de service", str_detect(b3, "(?i)Manamboatra")~ "Producteur", str_detect(b3, "(?i)manamboatra")~ "Producteur", TRUE~ "Secteur_primaire"))
+
 # Tableau croisé ou contingence de base 
-effectif <- table(str_tissu_eco$lid0_a, str_tissu_eco$b3)
+effectif <- table(str_tissu_ecof$lid0_a, str_tissu_ecof$b3)
 
 # Analyse Factorielle des Correspondances 
 afc_1 <- CA(effectif, graph = FALSE)
 
 # Visualisation graphique des correspondances 
-
+fviz_ca_biplot(afc_1, repel = TRUE)
 
 # Test de khi²
 chisq.test(table(str_tissu_eco$lid0_a, str_tissu_eco$b3))
@@ -281,7 +277,10 @@ summary(prof_prom_fin$e8)
 Concernant l’ancienneté en tant que dirigeant, elle varie de 0 à 64 ans, avec une moyenne de 9,88 ans et une médiane de 6 ans. Cela signifie que la majorité des individus ont relativement peu d’années d’expérience en tant que dirigeants.  
 En reliant les deux variables, on observe une situation cohérente : l’individu le plus jeune, âgé de 15 ans, est dirigeant depuis 0 an, ce qui signifie qu’il vient tout juste d’occuper cette fonction. À l’inverse, l’individu le plus âgé, âgé de 99 ans, a une ancienneté maximale de 64 ans en tant que dirigeant. Cela montre que l’ancienneté en tant que dirigeant peut augmenter avec l’âge, notamment lorsque l’individu a commencé cette activité relativement tôt.
 
-## Modélisation économétrique 
-Pour ne pas perdre beaucoup de temps sur les analyses bivariées préalablement passons sans tarder à la modélisation économétrique. On a comme variables endogènes le nombre d'année en tant que dirigeant et le reste sont des variables exogènes 
+```{r}
+# Jointure entre les deux données 
+prof_dirmml
+```
+ 
  
 
